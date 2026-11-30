@@ -63,7 +63,10 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
   // AI/search crawler analytics: sent after the response via waitUntil, never
   // awaited, and every failure swallowed, so it cannot change or delay a page.
   try {
-    sendCrawlerEvent(crawlerCapture(request, process.env), (p: Promise<unknown>) => event.waitUntil(p))
+    sendCrawlerEvent(crawlerCapture(request, {
+      NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+      NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+    }), (p: Promise<unknown>) => event.waitUntil(p))
   } catch {
     // ignore
   }

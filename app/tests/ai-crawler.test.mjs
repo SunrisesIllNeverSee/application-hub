@@ -51,12 +51,15 @@ test('nothing sent for people, non-prod hosts, assets, private paths, writes or 
   assert.equal(crawlerCapture(req('https://aquaidp.xyz/logo.png', GPT), ENV), null)
   assert.equal(crawlerCapture(req('https://aquaidp.xyz/api/mcp', GPT), ENV), null)
   assert.equal(crawlerCapture(req('https://aquaidp.xyz/applications/foo', GPT), ENV), null)
+  assert.equal(crawlerCapture(req('https://aquaidp.xyz/invite/abc123', GPT), ENV), null)
+  assert.equal(crawlerCapture(req('https://aquaidp.xyz/guides/a/b', GPT), ENV), null)
+  assert.equal(crawlerCapture(req('https://aquaidp.xyz/dash', GPT), ENV), null)
   assert.equal(crawlerCapture(req('https://aquaidp.xyz/', GPT, 'POST'), ENV), null)
   assert.equal(crawlerCapture(req('https://aquaidp.xyz/', GPT), {}), null)
 })
 
 test('crawler files and public pages are recorded', () => {
-  for (const p of ['/', '/robots.txt', '/llms.txt', '/sitemap.xml', '/.well-known/agent.json', '/guides/how-to-build-an-answer-bank'])
+  for (const p of ['/', '/robots.txt', '/llms.txt', '/sitemap.xml', '/.well-known/agent.json', '/guides/how-to-build-an-answer-bank', '/concepts/fit-score.md', '/about/scoring', '/.well-known/agent.json'])
     assert.ok(crawlerCapture(req(`https://aquaidp.xyz${p}`, GPT), ENV), p)
 })
 

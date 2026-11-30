@@ -48,13 +48,25 @@ const CRAWLERS = [
 // into the dashboard.
 const PRODUCTION_HOSTS = new Set(['aquaidp.xyz', 'www.aquaidp.xyz'])
 
-// Static assets are skipped; pages, robots.txt, llms.txt, sitemaps,
-// .well-known JSON and Markdown are kept.
-const SKIPPED_EXT = /\.(?:css|js|mjs|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|eot|mp4|webm|mov|mp3|wav)$/i
+// ALLOWLIST of public, indexable paths (from app/sitemap.ts plus the crawler
+// files). Anything not listed emits nothing, so an unknown path (an invite or
+// token-style URL, a signed-in route, a new private area) is never recorded.
+// An optional .md suffix covers the Markdown variants middleware serves.
+const PUBLIC_EXACT = new Set([
+  '/', '/about', '/about/scoring', '/faq', '/developers', '/contact', '/support',
+  '/privacy', '/terms', '/agents', '/application-infrastructure', '/guides', '/vs', '/mcp',
+  '/robots.txt', '/llms.txt', '/llms-full.txt', '/openapi.json',
+])
+const PUBLIC_PATTERN = [
+  /^\/(?:concepts|guides|vs)\/[a-z0-9-]+$/,
+  /^\/sitemap[a-z0-9._-]*\.xml$/,
+  /^\/\.well-known\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*$/,
+]
 
-// Backend routes and signed-in areas: never recorded, even for a crawler UA.
-const PRIVATE_PATH =
-  /^\/(?:api|auth|oauth|login|admin|dev|dash|profile|workspace|workstation|questions|answers|applications|apply|hub|funders|archive|today|onboarding|aqua-local|community|bank|review|history|_next|_vercel)(?:\/|$)/
+export function isPublicPath(path) {
+  const p = path.length > 1 && path.endsWith('.md') ? path.slice(0, -3) : path
+  return PUBLIC_EXACT.has(p) || PUBLIC_PATTERN.some((re) => re.test(p))
+}
 
 // The crawler named in a User-Agent, or null for people and unknown bots.
 export function detectCrawler(userAgent) {
@@ -68,7 +80,7 @@ export function detectCrawler(userAgent) {
 
 // The PostHog capture request for a crawler hit, or null when nothing should be
 // sent: no project key, people, unknown bots, methods other than GET/HEAD,
-// non-production hosts, assets and private routes. The query string is never
+// non-production hosts and any path not on the public allowlist. The query string is never
 // recorded.
 export function crawlerCapture(request, env = {}) {
   const apiKey = env.NEXT_PUBLIC_POSTHOG_KEY
@@ -80,7 +92,7 @@ export function crawlerCapture(request, env = {}) {
   const host = url.hostname.toLowerCase().replace(/\.$/, '')
   if (!PRODUCTION_HOSTS.has(host)) return null
   const path = url.pathname
-  if (SKIPPED_EXT.test(path) || PRIVATE_PATH.test(path)) return null
+  if (!isPublicPath(path)) return null
   const body = {
     api_key: apiKey,
     event: AI_CRAWLER_EVENT,

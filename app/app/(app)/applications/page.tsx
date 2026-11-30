@@ -29,8 +29,7 @@ import { isLocalFirst } from '@/lib/local-first-guard'
 // App path (robots.txt disallows /applications/): keep it out of the index.
 export const metadata = {
   title: 'Applications',
-  alternates: { canonical: '/applications' },
-  robots: { index: false, follow: false },
+  robots: { index: false, follow: true },
 }
 
 type TabKey = 'discover' | 'mine'
