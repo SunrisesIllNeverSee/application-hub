@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { BREADCRUMBS, itemList } from '@/lib/jsonld'
 
 export const metadata: Metadata = {
-  title: 'Application Infrastructure — Concepts, Guides, and Comparisons',
+  title: 'Application Infrastructure — Concepts, Guides, Comparisons',
   description:
     'The AQUA application infrastructure hub: concepts, guides, and comparisons covering answer reuse, fit score, the application graph, answer lineage, and Smart Matcher.',
   alternates: { canonical: '/application-infrastructure' },

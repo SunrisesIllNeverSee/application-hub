@@ -1,5 +1,6 @@
-import { type NextRequest, NextResponse } from 'next/server'
+import { type NextFetchEvent, type NextRequest, NextResponse } from 'next/server'
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
+import { crawlerCapture, sendCrawlerEvent } from '@/lib/ai-crawler.mjs'
 import { appendVaryAccept, preferredType } from '@/lib/accept.mjs'
 import { isBrowseOnlyPath } from '@/lib/browse-gate'
 import { sanitizeNextPath } from '@/lib/safe-redirect'
@@ -56,8 +57,16 @@ function isMcpTransportRequest(request: NextRequest) {
   return (request.headers.get('accept') || '').includes('text/event-stream')
 }
 
-export async function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest, event: NextFetchEvent) {
   const { pathname } = request.nextUrl
+
+  // AI/search crawler analytics: sent after the response via waitUntil, never
+  // awaited, and every failure swallowed, so it cannot change or delay a page.
+  try {
+    sendCrawlerEvent(crawlerCapture(request, process.env), (p: Promise<unknown>) => event.waitUntil(p))
+  } catch {
+    // ignore
+  }
 
   // Hosted read-only MCP (aqua-mcp-server 2.0): `/mcp` is both the human page
   // (app/mcp/page.tsx) and the Streamable HTTP endpoint. MCP traffic — any

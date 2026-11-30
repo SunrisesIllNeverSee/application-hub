@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { BREADCRUMBS, howTo, pageArticle } from '@/lib/jsonld'
 
 export const metadata: Metadata = {
-  title: 'How to build an answer bank for applications — AQUA Application Hub',
+  title: 'How to build an answer bank for applications: a guide',
   description:
     'Step-by-step guide to building an answer bank: collect existing answers, import with Appfeeder, organize by question type, tag themes, create variants, and improve over time.',
   alternates: { canonical: '/guides/how-to-build-an-answer-bank' },
