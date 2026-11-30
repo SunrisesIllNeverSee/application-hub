@@ -26,8 +26,10 @@ import { Suspense } from 'react'
 import { restrictToApprovedPrograms } from '@/lib/browse-gate'
 import { isLocalFirst } from '@/lib/local-first-guard'
 
+// App path (robots.txt disallows /applications/): keep it out of the index.
 export const metadata = {
   title: 'Applications',
+  robots: { index: false, follow: true },
 }
 
 type TabKey = 'discover' | 'mine'
