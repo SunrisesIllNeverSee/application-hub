@@ -78,8 +78,9 @@ export function provenanceNote(rec, discoveredAt) {
  */
 export function buildContributor(rec, label = null) {
   const clean = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const CONTROL = /[\u0000-\u001f\u007f]/
   const lab = clean(label)
-  if (lab && (lab.length > MAX_CONTRIBUTOR_LABEL || /[\u0000-\u001f\u007f]/.test(lab))) {
+  if (lab && (lab.length > MAX_CONTRIBUTOR_LABEL || CONTROL.test(lab))) {
     return { ok: false, error: `--contributor must be plain text of at most ${MAX_CONTRIBUTOR_LABEL} characters` }
   }
   const value = { kind: lab ? 'free_text' : 'exchange', signal: 'aqua-program-discovery' }
@@ -87,7 +88,7 @@ export function buildContributor(rec, label = null) {
   for (const [k, v] of [['receipt_id', rec.receipt_id], ['actor_id', rec.submitter_actor_id], ['attempt_id', rec.attempt_id], ['handle', rec.submitter_handle]]) {
     const c = clean(v)
     if (c) {
-      if (c.length > MAX_CONTRIBUTOR_LABEL) return { ok: false, error: `${k} is longer than ${MAX_CONTRIBUTOR_LABEL} characters` }
+      if (c.length > MAX_CONTRIBUTOR_LABEL || CONTROL.test(c)) return { ok: false, error: `${k} must be plain text of at most ${MAX_CONTRIBUTOR_LABEL} characters` }
       value[k] = c
     }
   }
@@ -219,8 +220,11 @@ export async function runImport({ records, guards, submittedBy = SYSTEM_CURATOR_
       const existing = find ? await find(built.note) : null
       if (existing) {
         seen.add(id)
-        onLedger(row({ status: 'existing', candidate_id: existing.id, source_id: existing.source_id ?? null }))
-        results.push({ receipt_id: label, status: 'existing', candidate_id: existing.id, state: existing.state })
+        // A stored contributor is never rewritten: report it when it differs from this run's.
+        const stored = existing.contributor_ref ?? null
+        const unchanged = stored !== null && JSON.stringify(stored) !== JSON.stringify(built.provenance.contributor)
+        onLedger(row({ status: 'existing', candidate_id: existing.id, source_id: existing.source_id ?? null, ...(unchanged ? { contributor_unchanged: true, stored_contributor: stored } : {}) }))
+        results.push({ receipt_id: label, status: 'existing', candidate_id: existing.id, state: existing.state, ...(unchanged ? { contributor_unchanged: true, stored_contributor: stored } : {}) })
         continue
       }
       const out = normalizeRpcResult(await rpc('catalog_import_candidate', built.args))

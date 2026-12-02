@@ -279,7 +279,7 @@ Functions are outside the 2026-10-30 change: new functions still default to EXEC
 | `auto_update_program_status()` | no | PUBLIC, anon, authenticated, service_role |  |
 | `calculate_fit_score()` | no | PUBLIC, anon, authenticated, service_role |  |
 | `catalog_assign_serial()` | no | service_role | 058 |
-| `catalog_import_candidate(uuid, jsonb, jsonb, jsonb)` | no | service_role | 065: submit + contributor_ref in one transaction |
+| `catalog_import_candidate(uuid, jsonb, jsonb, jsonb)` | no | service_role | 065 |
 | `catalog_norm()` | no | service_role | 058 |
 | `catalog_publish_candidate(uuid, uuid, text)` | no | service_role | 058 |
 | `catalog_question_set_sha256()` | no | service_role | 058 |
@@ -306,7 +306,7 @@ Functions are outside the 2026-10-30 change: new functions still default to EXEC
 | `smart_matcher_search()` | no | PUBLIC, anon, authenticated, service_role | edge function (service_role) |
 
 - Trigger functions, SECURITY DEFINER, EXECUTE PUBLIC, anon, authenticated, service_role (10): `auto_seed_questions_on_signup`, `award_answer_credits`, `award_contribution_credits`, `award_submission_credits`, `create_free_subscription_on_signup`, `create_user_profile_on_signup`, `decrement_asked_by_count`, `increment_asked_by_count`, `process_reward`, `refresh_canonical_aggregate`
-- Trigger functions, SECURITY INVOKER, EXECUTE service_role only (058) (10): `catalog_candidate_events_apply`, `catalog_candidates_created`, `guard_catalog_append_only`, `guard_catalog_candidate_contributor` (065), `guard_catalog_candidate_events`, `guard_catalog_candidates`, `guard_catalog_no_truncate`, `guard_catalog_service_only`, `guard_catalog_sources`, `guard_program_questions_provenance`, `guard_programs_entity`
+- Trigger functions, SECURITY INVOKER, EXECUTE service_role only (058; 065 adds one) (11): `catalog_candidate_events_apply`, `catalog_candidates_created`, `guard_catalog_append_only`, `guard_catalog_candidate_contributor` (065), `guard_catalog_candidate_events`, `guard_catalog_candidates`, `guard_catalog_no_truncate`, `guard_catalog_service_only`, `guard_catalog_sources`, `guard_program_questions_provenance`, `guard_programs_entity`
 - Trigger functions, SECURITY INVOKER, EXECUTE PUBLIC, anon, authenticated, service_role (16): `compute_word_count`, `deny_receipt_mutation`, `deny_reward_id_change`, `enforce_single_default_integration`, `guard_archived_questions_writes`, `guard_canonical_program_questions`, `guard_canonical_programs`, `increment_ai_usage`, `recompute_completion_pct`, `set_draft_limit_on_insert`, `snapshot_profile_answer`, `sync_draft_limit_on_tier_change`, `sync_profile_answer_columns`, `update_program_stats_on_signal`, `update_updated_at`, `update_updated_at_column`
 
 ## 6. Tightening: proposed 060, adopted as 062

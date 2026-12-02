@@ -91,4 +91,22 @@ SELECT p0.test('SC-9','anon has no access to candidates',
  $q$SELECT count(*)::text FROM catalog_candidates$q$,
  $q$SELECT current_setting('p0.last')$q$, 'scalar');
 
+-- Signup-trigger side effects are removed (tables may be absent in the minimal fixture: counted as 0)
+SELECT p0.test('SC-10','the system curator has no subscription, profile or question unlocks',
+ 'n/a','user_profiles=0 user_question_unlocks=0 user_subscriptions=0','postgres',NULL, $q$SELECT 'x'$q$,
+ $q$SELECT string_agg(t||'='||CASE WHEN to_regclass('public.'||t) IS NULL THEN '0'
+          ELSE (xpath('/row/c/text()', query_to_xml(format('select count(*) c from public.%I where user_id = %L', t, 'a0a0a0a0-0000-4000-8000-000000000001'), false, true, '')))[1]::text END, ' ' ORDER BY t)
+      FROM unnest(ARRAY['user_subscriptions','user_profiles','user_question_unlocks']) t$q$,
+ 'scalar');
+
+SELECT p0.test('SC-11','an update that leaves contributor_ref unchanged is allowed',
+ 'n/a','kept=true unchanged=false','service_role',NULL,
+ $q$UPDATE catalog_candidates SET contributor_ref = contributor_ref, state = state WHERE contributor_ref->>'receipt_id' = 'rcpt_sc_11'$q$,
+ $q$SELECT 'kept='||((SELECT contributor_ref->>'kind' FROM catalog_candidates WHERE contributor_ref->>'receipt_id' = 'rcpt_sc_11') = 'exchange')
+        ||' unchanged='||(current_setting('p0.last') <> 'rows=1')$q$, 'dml', NULL,
+ $q$SELECT catalog_import_candidate('a0a0a0a0-0000-4000-8000-000000000001',
+      '{"url":"https://apply.example.test/sc-11","capture_method":"public_paste"}',
+      '{"program":{"name":"SC-11"},"questions":[]}',
+      '{"kind":"exchange","receipt_id":"rcpt_sc_11"}')$q$);
+
 SELECT p0.report();

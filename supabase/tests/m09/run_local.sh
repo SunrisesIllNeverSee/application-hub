@@ -98,8 +98,12 @@ psql_q -f "$M063"
 M065="$(ls "$MIG"/*_065_aqua_system_curator.sql)"
 banner "apply 065 (twice: idempotency): $(basename "$M065")"
 psql_q -f "$HERE/fixtures/auth_gotrue_columns.sql"
+ACCESS_SQL="select 'policy '||tablename||' '||policyname||' '||cmd||' '||roles::text||' '||coalesce(qual,'')||' '||coalesce(with_check,'') from pg_policies where tablename like 'catalog\_%' union all select 'grant '||table_name||' '||grantee||' '||privilege_type from information_schema.table_privileges where table_schema='public' and table_name like 'catalog\_%' and grantee in ('anon','authenticated','service_role','PUBLIC') order by 1"
+psql -X -At -c "$ACCESS_SQL" > "$PGROOT/access_before_065.txt"
 psql_q -f "$M065"
 psql_q -f "$M065"
+psql -X -At -c "$ACCESS_SQL" > "$PGROOT/access_after_065.txt"
+if diff "$PGROOT/access_before_065.txt" "$PGROOT/access_after_065.txt"; then echo "065: policies and table grants on catalog_* tables unchanged ($(wc -l < "$PGROOT/access_after_065.txt" | tr -d ' ') entries)"; else echo "065 CHANGED ACCESS"; exit 1; fi
 
 banner "058 catalog provenance + promotion suite"
 psql_q -t -A -o /dev/null -c "select set_config('p0.phase','post',false)" -f "$HERE/40_catalog_promotion_tests.sql" 2>&1 | notices

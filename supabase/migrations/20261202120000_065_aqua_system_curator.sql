@@ -26,9 +26,11 @@
 -- own id), so contributor_ref is readable only by the importing account,
 -- which cannot sign in. anon has no access. No write policy is added.
 --
--- Side effect to expect: the three signup triggers on auth.users
--- (free subscription, profile row, starter question unlocks) fire for the
--- new row, as they do for any new user. They are inert for this account.
+-- Signup side effects: the three signup triggers on auth.users (a free
+-- subscription row, a private profile row, up to eight starter question
+-- unlocks) fire for the new row. This migration deletes those rows again, so
+-- the system account has no subscription, profile or unlocks and is not
+-- counted by anything that reads those tables.
 --
 -- ROLLBACK (forward-only; use only if nothing has been imported with it):
 --   DROP FUNCTION IF EXISTS public.catalog_import_candidate(uuid, jsonb, jsonb, jsonb);
@@ -63,6 +65,20 @@ SELECT
   '', '', '', '', '', '', '', ''
 WHERE NOT EXISTS (
   SELECT 1 FROM auth.users WHERE id = 'a0a0a0a0-0000-4000-8000-000000000001');
+
+-- The signup triggers have just created per-user rows for this account;
+-- remove them (idempotent; tables are looked up so a database without them
+-- is unaffected).
+DO $clean$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['user_question_unlocks','user_profiles','user_subscriptions'] LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('DELETE FROM public.%I WHERE user_id = %L', t, 'a0a0a0a0-0000-4000-8000-000000000001');
+    END IF;
+  END LOOP;
+END
+$clean$;
 
 -- ------------------------------------------------------------
 -- 2. Curator row (service-side use only)
@@ -119,6 +135,9 @@ AS $fn$
 DECLARE
   v_bad text;
   v_res jsonb;
+  v_id  uuid;
+  v_n   bigint;
+  v_stored jsonb;
 BEGIN
   IF p_submitted_by IS NULL
      OR NOT EXISTS (SELECT 1 FROM public.catalog_curators k WHERE k.user_id = p_submitted_by) THEN
@@ -142,9 +161,18 @@ BEGIN
   END IF;
 
   v_res := public.catalog_submit_candidate(p_submitted_by, p_source, p_payload, false);
+  v_id := (v_res->>'id')::uuid;
+  IF v_id IS NULL THEN
+    RAISE EXCEPTION 'candidate submission returned no id' USING ERRCODE = 'XX000';
+  END IF;
+  -- Only an unset contributor is written. If one is already stored and
+  -- differs, it is kept and reported (contributor_unchanged), never an error.
   UPDATE public.catalog_candidates SET contributor_ref = p_contributor
-   WHERE id = (v_res->>'id')::uuid;
-  RETURN v_res || jsonb_build_object('contributor_ref', p_contributor);
+   WHERE id = v_id AND contributor_ref IS NULL;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  SELECT contributor_ref INTO v_stored FROM public.catalog_candidates WHERE id = v_id;
+  RETURN v_res || jsonb_build_object('contributor_ref', v_stored,
+                                     'contributor_unchanged', v_n = 0 AND v_stored IS DISTINCT FROM p_contributor);
 END;
 $fn$;
 
@@ -160,6 +188,9 @@ COMMIT;
 -- Post-apply read-only verification (owner-run):
 --   SELECT id, email, encrypted_password IS NULL AS no_password, banned_until, email_confirmed_at
 --     FROM auth.users WHERE id = 'a0a0a0a0-0000-4000-8000-000000000001';
+--   SELECT (SELECT count(*) FROM user_subscriptions WHERE user_id = 'a0a0a0a0-0000-4000-8000-000000000001') AS subs,
+--          (SELECT count(*) FROM user_profiles      WHERE user_id = 'a0a0a0a0-0000-4000-8000-000000000001') AS profiles,
+--          (SELECT count(*) FROM user_question_unlocks WHERE user_id = 'a0a0a0a0-0000-4000-8000-000000000001') AS unlocks;   -- 0, 0, 0
 --   SELECT count(*) FROM auth.identities WHERE user_id = 'a0a0a0a0-0000-4000-8000-000000000001';  -- 0
 --   SELECT user_id, note FROM catalog_curators ORDER BY granted_at;                               -- 3 rows
 --   SELECT column_name, data_type, is_nullable FROM information_schema.columns

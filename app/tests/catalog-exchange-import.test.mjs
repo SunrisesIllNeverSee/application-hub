@@ -47,7 +47,7 @@ test('--apply against a non-local database is refused without the flag and the m
 
 test('--apply needs credentials and a submitting user; local needs no production flag', () => {
   assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: { SUPABASE_URL: LOCAL.SUPABASE_URL }, submittedBy: USER }).write, false)
-  assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: 'not-a-uuid' }).write, false)
+  assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: null }).write, false)
   assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: 'not-a-uuid' }).write, false)
   assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: USER }).write, true)
 })
@@ -279,4 +279,48 @@ test('cli: dry run by default, shows the system curator and the contributor, wri
   const out = JSON.parse(r.stdout)
   assert.equal(out.results[0].status, 'dry-run')
   assert.equal(out.results[0].would_submit.provenance.contributor.label, 'Found via a list')
+})
+
+test('a null importing account is refused; undefined falls back to the system curator', () => {
+  assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: null }).write, false)
+  assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: undefined }).write, true)
+})
+
+test('a stored contributor is kept and reported when a re-import carries a different one', async () => {
+  const rows = []
+  const stored = { kind: 'exchange', receipt_id: 'rcpt_example_0001', actor_id: 'actor_other', signal: 'aqua-program-discovery' }
+  const find = async () => ({ id: 'cand-old', state: 'candidate', source_id: 's1', contributor_ref: stored })
+  const r = await runImport({ records: [rec()], guards: { write: true }, rpc: async () => { throw new Error('must not be called') }, find, contributorLabel: 'A different label', onLedger: (x) => rows.push(x) })
+  assert.equal(r.results[0].status, 'existing')
+  assert.equal(r.results[0].contributor_unchanged, true)
+  assert.deepEqual(r.results[0].stored_contributor, stored)
+  assert.equal(rows[0].contributor_unchanged, true)
+  const same = await runImport({ records: [rec()], guards: { write: true }, rpc: async () => {}, find: async () => ({ id: 'c', state: 'candidate', contributor_ref: buildContributor(rec()).value }) })
+  assert.equal(same.results[0].contributor_unchanged, undefined)
+  const legacy = await runImport({ records: [rec()], guards: { write: true }, rpc: async () => {}, find: async () => ({ id: 'c', state: 'candidate', contributor_ref: null }) })
+  assert.equal(legacy.results[0].status, 'existing')
+})
+
+test('every contributor field is screened for control characters and length', () => {
+  for (const f of ['receipt_id', 'submitter_actor_id', 'attempt_id', 'submitter_handle']) {
+    const r = { ...rec(), attempt_id: 'att_1', submitter_handle: 'scout' }
+    r[f] = 'ab\ncd'
+    assert.equal(buildContributor(r).ok, false, f)
+  }
+  assert.equal(buildContributor({ ...rec(), attempt_id: 'a'.repeat(201) }).ok, false)
+})
+
+test('cli: empty submitted-by is unset; --contributor without a value fails loudly', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'imp-'))
+  const file = resolve(dir, 'accepted.json')
+  writeFileSync(file, JSON.stringify(fixture()))
+  const run = (extra, env = {}) => spawnSync(process.execPath, ['--experimental-strip-types', resolve(root, 'scripts/import-exchange-programs.mjs'), file, ...extra], { env: { PATH: process.env.PATH, SUPABASE_URL: 'https://abcd.supabase.co', ...env }, encoding: 'utf8' })
+  const a = run(['--submitted-by', ''], { AQUA_IMPORT_SUBMITTED_BY: '' })
+  assert.equal(a.status, 0, a.stderr)
+  assert.match(a.stderr, /\(system curator\)/)
+  const b = run(['--contributor'])
+  assert.equal(b.status, 2)
+  assert.match(b.stderr, /--contributor needs a text value/)
+  const c = run(['--contributor', '--apply'])
+  assert.equal(c.status, 2)
 })

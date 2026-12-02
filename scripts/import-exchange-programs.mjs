@@ -38,7 +38,9 @@ const has = (n) => args.includes(n)
 const file = args.find((a, i) => !a.startsWith('--') && !['--submitted-by', '--ledger', '--contributor'].includes(args[i - 1] ?? ''))
 if (!file) { console.error('usage: import-exchange-programs.mjs <accepted.json> [--apply] [--allow-production] [--submitted-by <uuid>] [--contributor <text>] [--ledger <file>] [--retry-unknown]'); process.exit(2) }
 
-const submittedBy = flag('--submitted-by') ?? process.env.AQUA_IMPORT_SUBMITTED_BY ?? SYSTEM_CURATOR_ID
+const nonEmpty = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+const submittedBy = nonEmpty(flag('--submitted-by')) ?? nonEmpty(process.env.AQUA_IMPORT_SUBMITTED_BY) ?? SYSTEM_CURATOR_ID
+if (has('--contributor') && (!nonEmpty(flag('--contributor')) || flag('--contributor').startsWith('--'))) { console.error('--contributor needs a text value'); process.exit(2) }
 const contributorLabel = flag('--contributor')
 const ledgerPath = resolve(flag('--ledger') ?? `${file}.ledger.jsonl`)
 const guards = evaluateGuards({ apply: has('--apply'), allowProduction: has('--allow-production'), env: process.env, submittedBy })
@@ -80,7 +82,7 @@ const rpc = (name, body) => call(`${base}/rest/v1/rpc/${name}`, { method: 'POST'
 // An earlier run may have written the candidate and then lost the reply: look it up by its deterministic provenance note.
 const find = async (note) => {
   const filter = encodeURIComponent(JSON.stringify({ source_refs: [{ note }] }))
-  const rows = await call(`${base}/rest/v1/catalog_candidates?select=id,state,source_id&payload=cs.${filter}&limit=1`, { headers: headers() }, 'candidate lookup')
+  const rows = await call(`${base}/rest/v1/catalog_candidates?select=id,state,source_id,contributor_ref&payload=cs.${filter}&limit=1`, { headers: headers() }, 'candidate lookup')
   return Array.isArray(rows) && rows[0] ? rows[0] : null
 }
 
