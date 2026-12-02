@@ -95,9 +95,17 @@ psql_q -f "$M058"
 psql -X -At -c "select 'indexes: '||string_agg(indexname, ', ' order by indexname) from pg_indexes where tablename='program_questions'"
 # 063 replaces catalog_publish_candidate (cycle-only publish); re-applying 058 above restored the 058 body
 psql_q -f "$M063"
+M065="$(ls "$MIG"/*_065_aqua_system_curator.sql)"
+banner "apply 065 (twice: idempotency): $(basename "$M065")"
+psql_q -f "$HERE/fixtures/auth_gotrue_columns.sql"
+psql_q -f "$M065"
+psql_q -f "$M065"
 
 banner "058 catalog provenance + promotion suite"
 psql_q -t -A -o /dev/null -c "select set_config('p0.phase','post',false)" -f "$HERE/40_catalog_promotion_tests.sql" 2>&1 | notices
+
+banner "065 system curator + contributor suite"
+psql_q -t -A -o /dev/null -c "select set_config('p0.phase','post',false)" -f "$HERE/70_system_curator_tests.sql" 2>&1 | notices
 
 banner "rollback: the migration's documented ROLLBACK block, then re-apply"
 sed -n '/^-- ROLLBACK/,/^--   COMMIT;/p' "$M058" | sed -n '/^--   BEGIN;/,/^--   COMMIT;/p' \

@@ -3,7 +3,10 @@
 // touch a database.
 //
 // What it does: turns one accepted submission into one call of
-// catalog_submit_candidate (service_role only, migration 058). The candidate
+// catalog_import_candidate (service_role only, migration 065), which wraps
+// catalog_submit_candidate (058). The importing account (submitted_by) is the
+// AQUA system curator; the person or Exchange actor who found the program is
+// recorded separately in contributor_ref. The candidate
 // lands in state "candidate". It is not an approved or published program; a
 // curator still reviews it through the normal candidate flow.
 import { createHash } from 'node:crypto'
@@ -13,6 +16,9 @@ export const MAX_RECORDS = 50
 export const MAX_NOTE = 300
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const SHA_RE = /^[0-9a-f]{64}$/
+/** The AQUA system curator (migration 065): an account that cannot sign in, used as the importing account. */
+export const SYSTEM_CURATOR_ID = 'a0a0a0a0-0000-4000-8000-000000000001'
+export const MAX_CONTRIBUTOR_LABEL = 200
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
 // intake vertical (migration 047 vertical_hint) -> catalog payload domain
@@ -30,14 +36,14 @@ export function classifyTarget(urlString) {
  * to write; a non-local target also needs https, --allow-production AND the
  * target host repeated in AQUA_IMPORT_PRODUCTION_CONFIRM.
  */
-export function evaluateGuards({ apply, allowProduction, env, submittedBy }) {
+export function evaluateGuards({ apply, allowProduction, env, submittedBy = SYSTEM_CURATOR_ID }) {
   const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || ''
   const target = classifyTarget(url)
   if (!apply) return { mode: 'dry-run', write: false, target, problems: [] }
   const problems = []
   if (target.kind === 'invalid') problems.push('SUPABASE_URL is missing or not a URL')
   if (!env.SUPABASE_SERVICE_ROLE_KEY) problems.push('SUPABASE_SERVICE_ROLE_KEY is not set')
-  if (!submittedBy || !UUID_RE.test(submittedBy)) problems.push('--submitted-by (or AQUA_IMPORT_SUBMITTED_BY) must be the uuid of an existing AQUA user to attribute the candidates to')
+  if (!submittedBy || !UUID_RE.test(submittedBy)) problems.push('--submitted-by (or AQUA_IMPORT_SUBMITTED_BY) must be the uuid of the importing AQUA account (default: the system curator)')
   if (target.kind === 'production') {
     if (target.protocol !== 'https:') problems.push(`target ${target.host} must use https (only loopback may use http)`)
     if (!allowProduction) problems.push(`target ${target.host} is not a local database: refusing without --allow-production`)
@@ -65,8 +71,31 @@ export function provenanceNote(rec, discoveredAt) {
   return `sha256 ${rec.observed.content_sha256}; Contribution Exchange receipt ${rec.receipt_id}; submitter ${rec.submitter_actor_id}; discovered ${String(discoveredAt).slice(0, 10)}`
 }
 
-/** Validates one export record and builds the catalog_submit_candidate arguments. */
-export function buildCandidate(rec, submittedBy) {
+/**
+ * Who actually found the candidate, kept apart from the importing account.
+ * Exchange ids come from the record; an optional free-text label (--contributor)
+ * is added next to them. Returns { ok, value } or { ok: false, error }.
+ */
+export function buildContributor(rec, label = null) {
+  const clean = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const lab = clean(label)
+  if (lab && (lab.length > MAX_CONTRIBUTOR_LABEL || /[\u0000-\u001f\u007f]/.test(lab))) {
+    return { ok: false, error: `--contributor must be plain text of at most ${MAX_CONTRIBUTOR_LABEL} characters` }
+  }
+  const value = { kind: lab ? 'free_text' : 'exchange', signal: 'aqua-program-discovery' }
+  if (lab) value.label = lab
+  for (const [k, v] of [['receipt_id', rec.receipt_id], ['actor_id', rec.submitter_actor_id], ['attempt_id', rec.attempt_id], ['handle', rec.submitter_handle]]) {
+    const c = clean(v)
+    if (c) {
+      if (c.length > MAX_CONTRIBUTOR_LABEL) return { ok: false, error: `${k} is longer than ${MAX_CONTRIBUTOR_LABEL} characters` }
+      value[k] = c
+    }
+  }
+  return { ok: true, value }
+}
+
+/** Validates one export record and builds the catalog_import_candidate arguments. */
+export function buildCandidate(rec, submittedBy, contributorLabel = null) {
   const errors = []
   const need = (cond, msg) => { if (!cond) errors.push(msg) }
   if (!rec || typeof rec !== 'object') return { ok: false, errors: ['record must be an object'] }
@@ -89,6 +118,9 @@ export function buildCandidate(rec, submittedBy) {
   const discovered = s.discovered_at || rec.decided_at
   need(typeof discovered === 'string' && !Number.isNaN(Date.parse(discovered)), 'submission.discovered_at (or decided_at as a fallback) must be a date')
   if (errors.length) return { ok: false, errors }
+
+  const contributor = buildContributor(rec, contributorLabel)
+  if (!contributor.ok) return { ok: false, errors: [contributor.error] }
 
   const note = provenanceNote(rec, discovered)
   if (note.length > MAX_NOTE) return { ok: false, errors: [`provenance note is ${note.length} characters; the limit is ${MAX_NOTE} (receipt or actor id too long)`] }
@@ -134,11 +166,12 @@ export function buildCandidate(rec, submittedBy) {
         reuse_signals: ['exchange_submission', 'steward_fetched'],
       },
       p_payload: v.value,
-      p_auto_extract: false,
+      p_contributor: contributor.value,
     },
     provenance: {
       receipt_id: rec.receipt_id,
       submitter_actor_id: rec.submitter_actor_id,
+      contributor: contributor.value,
       discovered_at: discovered,
       source_url: s.canonical_url,
       content_sha256: obs.content_sha256,
@@ -166,7 +199,7 @@ export function normalizeRpcResult(out) {
  *  - seenReceipts: receipts already submitted (ledger). unknownReceipts: receipts with an unclear earlier outcome;
  *    skipped unless retryUnknown (a retry still checks find() first).
  */
-export async function runImport({ records, guards, submittedBy, seenReceipts = new Set(), unknownReceipts = new Set(), retryUnknown = false, rpc, find = null, onLedger = () => {}, now = () => new Date() }) {
+export async function runImport({ records, guards, submittedBy = SYSTEM_CURATOR_ID, contributorLabel = null, seenReceipts = new Set(), unknownReceipts = new Set(), retryUnknown = false, rpc, find = null, onLedger = () => {}, now = () => new Date() }) {
   const results = []
   const seen = new Set(seenReceipts)
   for (const [i, rec] of records.entries()) {
@@ -174,7 +207,7 @@ export async function runImport({ records, guards, submittedBy, seenReceipts = n
     const id = rec?.receipt_id
     if (id && seen.has(id)) { results.push({ receipt_id: label, status: 'skipped', reason: 'receipt already imported (ledger or earlier in this file)' }); continue }
     if (id && unknownReceipts.has(id) && !retryUnknown) { results.push({ receipt_id: label, status: 'skipped', reason: 'earlier outcome unknown: verify in AQUA, then re-run with --retry-unknown' }); continue }
-    const built = buildCandidate(rec, submittedBy ?? '00000000-0000-0000-0000-000000000000')
+    const built = buildCandidate(rec, submittedBy, contributorLabel)
     if (!built.ok) { results.push({ receipt_id: label, status: 'invalid', errors: built.errors }); continue }
     if (!guards.write) {
       seen.add(id)
@@ -190,7 +223,7 @@ export async function runImport({ records, guards, submittedBy, seenReceipts = n
         results.push({ receipt_id: label, status: 'existing', candidate_id: existing.id, state: existing.state })
         continue
       }
-      const out = normalizeRpcResult(await rpc('catalog_submit_candidate', built.args))
+      const out = normalizeRpcResult(await rpc('catalog_import_candidate', built.args))
       seen.add(id)
       onLedger(row({ status: 'submitted', candidate_id: out.id, source_id: out.source_id ?? null }))
       results.push({ receipt_id: label, status: 'submitted', candidate_id: out.id, state: out.state, source_id: out.source_id })

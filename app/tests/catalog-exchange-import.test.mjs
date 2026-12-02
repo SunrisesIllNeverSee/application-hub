@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdtempSync, writeFileSync } from 'node:fs'
-import { classifyTarget, evaluateGuards, parseExport, buildCandidate, runImport, normalizeRpcResult, AmbiguousError, MAX_RECORDS } from '../../scripts/exchange-program-import/lib.mjs'
+import { classifyTarget, evaluateGuards, parseExport, buildCandidate, buildContributor, runImport, normalizeRpcResult, AmbiguousError, MAX_RECORDS, SYSTEM_CURATOR_ID } from '../../scripts/exchange-program-import/lib.mjs'
 
 const root = resolve(import.meta.dirname, '..', '..')
 const fixture = () => JSON.parse(readFileSync(resolve(root, 'scripts/exchange-program-import/fixtures/accepted.example.json'), 'utf8'))
@@ -47,7 +47,7 @@ test('--apply against a non-local database is refused without the flag and the m
 
 test('--apply needs credentials and a submitting user; local needs no production flag', () => {
   assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: { SUPABASE_URL: LOCAL.SUPABASE_URL }, submittedBy: USER }).write, false)
-  assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: null }).write, false)
+  assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: 'not-a-uuid' }).write, false)
   assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: 'not-a-uuid' }).write, false)
   assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL, submittedBy: USER }).write, true)
 })
@@ -55,9 +55,9 @@ test('--apply needs credentials and a submitting user; local needs no production
 test('a record builds a candidate that passes the catalog schema, with provenance', () => {
   const b = buildCandidate(rec(), USER)
   assert.equal(b.ok, true, JSON.stringify(b.errors))
-  const { p_source, p_payload, p_submitted_by, p_auto_extract } = b.args
+  const { p_source, p_payload, p_submitted_by, p_contributor } = b.args
   assert.equal(p_submitted_by, USER)
-  assert.equal(p_auto_extract, false)
+  assert.equal(p_contributor.kind, 'exchange')
   assert.equal(p_source.capture_method, 'url_fetch')
   assert.equal(p_source.content_sha256, rec().observed.content_sha256)
   assert.equal(p_source.final_url, 'https://northwind-accelerator.org/apply')
@@ -88,7 +88,7 @@ test('records without a steward accept, receipt, sha256 or valid kind are refuse
 
 test('dry run sends nothing; apply calls the rpc once per new receipt and skips ledger receipts', async () => {
   let calls = 0
-  const rpc = async (name) => { calls++; assert.equal(name, 'catalog_submit_candidate'); return { id: 'cand-1', state: 'candidate', source_id: 'src-1' } }
+  const rpc = async (name) => { calls++; assert.equal(name, 'catalog_import_candidate'); return { id: 'cand-1', state: 'candidate', source_id: 'src-1' } }
   const dry = await runImport({ records: [rec()], guards: { write: false }, submittedBy: USER, rpc })
   assert.equal(calls, 0)
   assert.equal(dry.results[0].status, 'dry-run')
@@ -238,4 +238,45 @@ test('the command line defaults to a dry run and refuses production writes', () 
   const refused2 = run(['--apply', '--allow-production', '--submitted-by', USER])
   assert.equal(refused2.status, 3)
   assert.match(refused2.stderr, /AQUA_IMPORT_PRODUCTION_CONFIRM/)
+})
+
+test('the importing account defaults to the system curator, apart from the contributor', async () => {
+  assert.equal(SYSTEM_CURATOR_ID, 'a0a0a0a0-0000-4000-8000-000000000001')
+  assert.equal(evaluateGuards({ apply: true, allowProduction: false, env: LOCAL }).write, true)
+  const seen = []
+  const rpc = async (_n, args) => { seen.push(args); return { id: 'c1', state: 'candidate' } }
+  await runImport({ records: [rec()], guards: { write: true }, rpc })
+  assert.equal(seen[0].p_submitted_by, SYSTEM_CURATOR_ID)
+  assert.deepEqual(seen[0].p_contributor, { kind: 'exchange', signal: 'aqua-program-discovery', receipt_id: 'rcpt_example_0001', actor_id: 'actor_example_0001' })
+  assert.notEqual(seen[0].p_submitted_by, seen[0].p_contributor.actor_id)
+})
+
+test('contributor: exchange ids from the record, optional free-text label, validated', () => {
+  const r = { ...rec(), attempt_id: 'att_1', submitter_handle: 'scout-7' }
+  const c = buildContributor(r)
+  assert.deepEqual(c.value, { kind: 'exchange', signal: 'aqua-program-discovery', receipt_id: 'rcpt_example_0001', actor_id: 'actor_example_0001', attempt_id: 'att_1', handle: 'scout-7' })
+  const f = buildContributor(rec(), '  Found via a conference list  ')
+  assert.equal(f.value.kind, 'free_text')
+  assert.equal(f.value.label, 'Found via a conference list')
+  assert.equal(f.value.receipt_id, 'rcpt_example_0001')
+  assert.equal(buildContributor(rec(), 'x'.repeat(201)).ok, false)
+  assert.equal(buildContributor(rec(), 'bad\nlabel').ok, false)
+  const b = buildCandidate(rec(), USER, 'x'.repeat(201))
+  assert.equal(b.ok, false)
+  assert.match(b.errors.join('|'), /--contributor/)
+  assert.equal(buildCandidate(rec(), USER, 'Found via a list').args.p_contributor.label, 'Found via a list')
+})
+
+test('cli: dry run by default, shows the system curator and the contributor, writes nothing', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'imp-'))
+  const file = resolve(dir, 'accepted.json')
+  writeFileSync(file, JSON.stringify(fixture()))
+  const env = { PATH: process.env.PATH, SUPABASE_URL: 'https://abcd.supabase.co' }
+  const r = spawnSync(process.execPath, ['--experimental-strip-types', resolve(root, 'scripts/import-exchange-programs.mjs'), file, '--contributor', 'Found via a list'], { env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /mode: dry-run/)
+  assert.match(r.stderr, /importing account: a0a0a0a0-0000-4000-8000-000000000001 \(system curator\)/)
+  const out = JSON.parse(r.stdout)
+  assert.equal(out.results[0].status, 'dry-run')
+  assert.equal(out.results[0].would_submit.provenance.contributor.label, 'Found via a list')
 })
