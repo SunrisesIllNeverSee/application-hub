@@ -119,7 +119,7 @@ apply_migration() { # $1 db, $2 file
 
 build_chain() { # $1 db, $2 mode
   psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1"
-  psql_q -d "$1" -f "$P0/00_bootstrap.sql" -f "$HERE/full_apply_platform_shim.sql" 2>&1 | grep -v NOTICE || true
+  psql_q -d "$1" -f "$P0/00_bootstrap.sql" -f "$HERE/full_apply_platform_shim.sql" -f "$HERE/fixtures/auth_gotrue_columns.sql" 2>&1 | grep -v NOTICE || true
   set_default_privs "$1" "$2"
   psql_q -d "$1" -f "$HERE/grants_lib.sql" 2>&1 | grep -v NOTICE || true
   local f n=0
@@ -197,6 +197,10 @@ psql_q -c "update p0.results set phase = 'post-full-chain' where phase = 'post'"
 
 banner "058 catalog provenance + promotion suite"
 psql_q -t -A -o /dev/null -c "select set_config('p0.phase','post',false)" -f "$HERE/40_catalog_promotion_tests.sql" 2>&1 | notices | grep -E '^(FAIL|phase=)'
+
+banner "065 system curator + contributor suite"
+psql_q -t -A -o /dev/null -c "select set_config('p0.phase','post',false)" -f "$HERE/70_system_curator_tests.sql" 2>&1 | notices \
+  | grep -E '^(FAIL|phase=)'
 
 banner "50 grants suite (role probes vs class expectations)"
 psql_q -t -A -o /dev/null -c "select set_config('p0.phase','post',false)" -f "$HERE/50_grants_tests.sql" 2>&1 | notices \
