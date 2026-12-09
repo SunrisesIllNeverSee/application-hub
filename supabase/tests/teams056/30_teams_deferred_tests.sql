@@ -1,12 +1,12 @@
 -- ============================================================
--- P0 closeout: Teams deferred write lock (056)
+-- P0 closeout: Teams deferred write lock (056 + 057)
 -- ============================================================
 -- LOCAL THROWAWAY POSTGRES ONLY. Requires 00-03 loaded, 054/055 applied,
 -- and p0.phase set. Run by run_056_local.sh.
--- 'pre'  = after 055, before 056: direct client writes to team tables. Only
+-- 'pre'  = after 055, before 056/057: direct client writes to team tables. Only
 --          INSERT into teams succeeds today; the rest already fail on the
---          self-referential team policies (42P17), which 056 does not touch.
--- 'post' = after 056: team INSERT refused (42501); the others still stop at
+--          self-referential team policies (42P17), which 056/057 do not touch.
+-- 'post' = after 056 + 057: team INSERT refused (42501); the others still stop at
 --          42P17 (planning precedes the privilege check) and TD-10 proves
 --          the write privileges are gone, so fixing the policies later
 --          cannot reopen writes. service_role and the RPC are unaffected.
@@ -62,9 +62,9 @@ SELECT p0.test('TD-9','read privilege unchanged: user SELECT on teams not refuse
  $q$SELECT current_setting('p0.last')$q$,
  'scalar');
 
-SELECT p0.test('TD-10','client roles hold no INSERT/UPDATE/DELETE/TRUNCATE on team tables',
+SELECT p0.test('TD-10','client roles hold no table or column INSERT/UPDATE/DELETE/TRUNCATE on team tables',
  'present','none','authenticated',:'a2',
- $q$SELECT CASE WHEN EXISTS (SELECT 1 FROM unnest(ARRAY['teams','team_members','team_invites']) t, unnest(ARRAY['anon','authenticated']) r, unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']) p WHERE has_table_privilege(r, 'public.'||t, p)) THEN 'present' ELSE 'none' END$q$,
+ $q$SELECT CASE WHEN EXISTS (SELECT 1 FROM unnest(ARRAY['teams','team_members','team_invites','team_answers']) t, unnest(ARRAY['anon','authenticated']) r WHERE has_table_privilege(r, 'public.'||t, 'INSERT') OR has_table_privilege(r, 'public.'||t, 'UPDATE') OR has_table_privilege(r, 'public.'||t, 'DELETE') OR has_table_privilege(r, 'public.'||t, 'TRUNCATE') OR has_any_column_privilege(r, 'public.'||t, 'INSERT') OR has_any_column_privilege(r, 'public.'||t, 'UPDATE')) THEN 'present' ELSE 'none' END$q$,
  $q$SELECT current_setting('p0.last')$q$,
  'scalar');
 
