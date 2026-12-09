@@ -3,12 +3,15 @@
 # P0 closeout local test runner (migrations 056 + 057, Teams deferred)
 # ============================================================
 # LOCAL THROWAWAY Postgres only (initdb in $P0_PGROOT, non-default port,
-# loopback TCP only). Never connects to Supabase. Usage:
-#   P0_PGROOT=/some/scratch/dir ./supabase/tests/p0/run_056_local.sh
+# loopback TCP only). Kept out of supabase/tests/p0 on purpose: the m09 CI runner
+# globs p0/*_tests.sql against the full chain with default grants, where this
+# suite's pre-056 expectations do not hold. Never connects to Supabase. Usage:
+#   P0_PGROOT=/some/scratch/dir ./supabase/tests/teams056/run_056_local.sh
 # Exit status is non-zero if any expectation fails.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+P0="$(cd "$HERE/../p0" && pwd)"  # shared fixtures 00-03
 REPO="$(cd "$HERE/../../.." && pwd)"
 MIG="$REPO/supabase/migrations"
 PGROOT="${P0_PGROOT:-$(mktemp -d)}"
@@ -34,11 +37,11 @@ pg_ctl -D "$PGDATA" -o "-p $PGPORT -c listen_addresses=127.0.0.1 -c unix_socket_
 psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB"
 
 banner "load: bootstrap, live baseline, 053, seed, harness, 054, 055 (= production today)"
-psql_q -f "$HERE/00_bootstrap.sql"
-psql_q -f "$HERE/01_schema_live_baseline.sql"
+psql_q -f "$P0/00_bootstrap.sql"
+psql_q -f "$P0/01_schema_live_baseline.sql"
 psql_q -f "$MIG/053_canonical_promotion.sql"
-psql_q -f "$HERE/02_seed_synthetic.sql"
-psql_q -f "$HERE/03_harness.sql"
+psql_q -f "$P0/02_seed_synthetic.sql"
+psql_q -f "$P0/03_harness.sql"
 psql_q -f "$MIG/054_canonical_write_boundary.sql"
 psql_q -f "$MIG/055_team_invite_acceptance.sql"
 
