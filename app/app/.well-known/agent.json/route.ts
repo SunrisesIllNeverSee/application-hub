@@ -29,31 +29,38 @@ export async function GET() {
       pushNotifications: false,
       stateTransitionHistory: false,
     },
+    defaultInputModes: ['application/json', 'text/plain'],
+    defaultOutputModes: ['application/json'],
     skills: [
       {
         id: 'program-search',
         name: 'Program Search',
         description: 'Search accelerator, grant, fellowship, and startup programs',
+        tags: ['programs', 'search', 'accelerators', 'grants', 'fellowships'],
       },
       {
         id: 'question-bank',
         name: 'Question Bank',
         description: 'Browse recurring application questions and universal questions',
+        tags: ['questions', 'applications'],
       },
       {
         id: 'rankings',
         name: 'Program Rankings',
         description: 'Get program rankings and heat scores',
+        tags: ['programs', 'rankings'],
       },
       {
         id: 'answer-reuse',
         name: 'Answer Reuse',
         description: 'Save, review, and stress-test application answers for reuse across programs',
+        tags: ['answers', 'applications', 'reuse'],
       },
       {
         id: 'fit-score',
         name: 'Fit Score',
         description: 'Compare opportunity fit between a profile and programs',
+        tags: ['programs', 'fit'],
       },
     ],
     provider: {

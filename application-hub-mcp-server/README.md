@@ -13,7 +13,7 @@ Tool counts below come from [`TOOLS.json`](TOOLS.json), which is generated from 
 
 | Mode | How | Tools | What it can do |
 |---|---|---|---|
-| **stdio, with a workspace** | `npx -y aqua-mcp-server --workspace <dir>` | 37 (23 read, 8 private_write, 1 human_consent, 5 human_only) | The full product: the [aqua-companion](../aqua-companion) tool set on one local encrypted workspace, plus the public catalog tools |
+| **stdio, with a workspace** | `npx -y aqua-mcp-server --workspace <dir>` | 43 (22 read, 15 private_write, 1 human_consent, 5 human_only) | The full product: the [aqua-companion](../aqua-companion) tool set on one local encrypted workspace, plus the public catalog tools |
 | **stdio, no workspace yet** | `npx -y aqua-mcp-server` | 14 (13 read, 1 human_consent) | Public catalog tools and resources, plus the companion's setup tools: `locate_workspace`, `init_workspace`, `doctor` |
 | **hosted, read-only** | `https://aquaidp.xyz/mcp` | 11 (read) | Public catalog tools, resources and prompts only. No auth, rate-limited, nothing private |
 
