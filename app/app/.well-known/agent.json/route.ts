@@ -14,14 +14,9 @@ export async function GET() {
     protocolVersion: '0.3.0',
     supportedInterfaces: [
       {
-        url: 'https://aquaidp.xyz/api',
-        protocolBinding: 'HTTP+JSON',
-        protocolVersion: '0.3.0',
-      },
-      {
-        url: 'https://aquaidp.xyz/.well-known/mcp',
+        url: G.hosted_mcp.url,
         protocolBinding: 'MCP',
-        protocolVersion: '1.0',
+        protocolVersion: '2025-11-25',
       },
     ],
     capabilities: {
